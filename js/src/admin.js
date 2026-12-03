@@ -46,11 +46,11 @@ jQuery(document).ready(function($){
       }
     }
 
-    target.change(callback);
+    target.on('change', callback);
 
     // Initialise the section
     target.each(function(){
-      $.proxy(callback, this)()
+      callback.call(this);
     });
   }
 
@@ -85,9 +85,9 @@ jQuery(document).ready(function($){
       }
     }
 
-    globalContent.change(checkGlobalValidity)
-    snippetContent.change(checkGlobalValidity)
-    modeRadios.change(checkGlobalValidity)
+    globalContent.on('change', checkGlobalValidity)
+    snippetContent.on('change', checkGlobalValidity)
+    modeRadios.on('change', checkGlobalValidity)
     editor.on('change', checkGlobalValidity);
   }
 
