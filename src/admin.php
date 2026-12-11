@@ -718,7 +718,7 @@ function memberful_wp_bulk_protect() {
     $acl_for_subscriptions = array_map( 'intval', $acl_for_subscriptions );
     $acl_for_subscriptions = array_intersect( $acl_for_subscriptions, array_keys( memberful_subscription_plans() ) );
 
-    $marketing_content = trim( memberful_wp_kses_post( $_POST['memberful_marketing_content'] ) );
+    $marketing_content = memberful_wp_sanitize_marketing_content_input( $_POST['memberful_marketing_content'] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce checked in memberful_wp_options().
     $viewable_by_any_registered_user = isset( $_POST['memberful_viewable_by_any_registered_users'] );
     $viewable_by_anybody_subscribed_to_a_plan = isset( $_POST['memberful_viewable_by_anybody_subscribed_to_a_plan'] );
 

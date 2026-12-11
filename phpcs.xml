@@ -65,5 +65,14 @@
     </properties>
   </rule>
 
+  <!-- memberful_wp_sanitize_marketing_content_input() unslashes and runs kses. -->
+  <rule ref="WordPress.Security.ValidatedSanitizedInput">
+    <properties>
+      <property name="customUnslashingSanitizingFunctions" type="array">
+        <element value="memberful_wp_sanitize_marketing_content_input"/>
+      </property>
+    </properties>
+  </rule>
+
   <rule ref="Generic.WhiteSpace.DisallowTabIndent" />
 </ruleset>

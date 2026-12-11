@@ -111,7 +111,7 @@ class Memberful_Authenticator {
 
       return $user;
     } elseif ( isset( $_GET['error'] ) ) {
-      return $this->_error('memberful_oauth_error', wp_kses_post($_GET['error']));
+      return $this->_error( 'memberful_oauth_error', wp_kses_post( wp_unslash( $_GET['error'] ) ) );
     }
 
     $this->send_to_memberful();
