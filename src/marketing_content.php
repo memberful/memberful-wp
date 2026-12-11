@@ -28,6 +28,21 @@ function memberful_term_marketing_content( $term_id ) {
   return get_term_meta( $term_id, MEMBERFUL_MARKETING_META_KEY, TRUE );
 }
 
+/**
+ * Sanitizes marketing content submitted in a request, ready to save.
+ *
+ * The request value is unslashed first because wp_kses() expects unslashed
+ * data, and as of WordPress 7.2 it no longer strips the slash before a double
+ * quote. The result is slashed again because update_post_meta() and
+ * update_term_meta() unslash what they save.
+ *
+ * @param string $content The slashed request value.
+ * @return string The sanitized content, slashed.
+ */
+function memberful_wp_sanitize_marketing_content_input( $content ) {
+  return wp_slash( trim( memberful_wp_kses_post( wp_unslash( $content ) ) ) );
+}
+
 function memberful_wp_update_post_marketing_content( $post_id, $content ) {
   update_post_meta( $post_id, MEMBERFUL_MARKETING_META_KEY, $content );
 }

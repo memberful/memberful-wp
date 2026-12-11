@@ -115,6 +115,7 @@ Glad you asked! We manage development of the plugin over at the [Memberful WP Gi
 = unreleased =
 
 * Fix the missing marketing content in excerpts of protected posts
+* Fix marketing content getting corrupted when saved on WordPress 7.2
 
 = 1.82.4 =
 
