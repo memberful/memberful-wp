@@ -36,9 +36,9 @@ $links = array(
     'url'   => memberful_wp_plugin_private_user_feed_settings_url()
   ),
   array(
-    'id'    => 'cookies_test',
-    'title' => __('Cookies Test'),
-    'url'   => memberful_wp_plugin_cookies_test_url()
+    'id'    => 'sign_in_test',
+    'title' => __( 'Sign-in Test', 'memberful' ),
+    'url'   => memberful_wp_plugin_sign_in_test_url(),
   ),
 );
 if ( is_plugin_active( 'bbpress/bbpress.php' ) ) {

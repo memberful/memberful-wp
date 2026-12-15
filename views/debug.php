@@ -28,7 +28,8 @@ $base_url = admin_url( 'options-general.php?page=memberful_options&subpage=debug
 <pre><code style="display:block;">
 Add a "debug_tab" parameter to choose what to render:
 
-  debug_tab=system   System info: WordPress, plugins, stats, config, ACL, error log
+  debug_tab=system   System info: WordPress, plugins, stats, config,
+                     last Sign-in Test result, ACL, error log
   debug_tab=lookup   Member / user lookup
 
 For a lookup, pass one or more of these parameters (debug_tab=lookup is
@@ -78,6 +79,10 @@ Total unmapped users: <?php echo intval($total_unmapped_users); ?>
 <?php echo esc_html($key); ?>: <?php echo esc_html( var_export( $value, true )); ?>
 
 <?php endforeach; ?>
+
+# Sign-in Test
+<?php echo esc_html( Memberful_Wp_Sign_In_Test::last_result_text( Memberful_Wp_Sign_In_Test::last_result() ) ); ?>
+
 
 # ACL
 <?php foreach($acl_for_all_posts as $post_id => $meta): ?>

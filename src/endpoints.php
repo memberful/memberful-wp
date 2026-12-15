@@ -5,9 +5,7 @@
  */
 
 require MEMBERFUL_DIR . '/src/endpoints/auth.php';
-require MEMBERFUL_DIR . '/src/endpoints/check_test_cookie.php';
 require MEMBERFUL_DIR . '/src/endpoints/debug.php';
-require MEMBERFUL_DIR . '/src/endpoints/set_test_cookie.php';
 require MEMBERFUL_DIR . '/src/endpoints/sign-in-test.php';
 require MEMBERFUL_DIR . '/src/endpoints/webhook.php';
 
@@ -59,12 +57,6 @@ function memberful_wp_endpoint_for_request() {
       } else {
         $endpoint = new Memberful_Wp_Endpoint_Auth();
       }
-      break;
-    case 'set_test_cookie':
-      $endpoint = new Memberful_Wp_Endpoint_Set_Test_Cookie;
-      break;
-    case 'check_test_cookie':
-      $endpoint = new Memberful_Wp_Endpoint_Check_Test_Cookie;
       break;
     case 'webhook':
       $endpoint = new Memberful_Wp_Endpoint_Webhook;
