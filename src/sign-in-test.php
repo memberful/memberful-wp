@@ -32,11 +32,12 @@
  *     )
  *
  * The last result is stored in another option, replaced by the next finished run, for the
- * debug output:
+ * debug output. A run finishes when the cache check's report arrives:
  *
  *     array(
  *       'ran_at'  => Unix time the result was saved.
  *       'sign_in' => The sign-in check's result.
+ *       'cache'   => The cache check's result (see Memberful_Wp_Cache_Check).
  *     )
  */
 class Memberful_Wp_Sign_In_Test {
@@ -47,6 +48,7 @@ class Memberful_Wp_Sign_In_Test {
   const USERNAME           = 'memberful-sign-in-test';
   const DISPLAY_NAME       = 'Memberful sign-in test';
   const EMAIL_DOMAIN       = 'sign-in-test.invalid';
+  const SIGNED_IN_MARKER   = 'memberful-signed-in';
 
   /**
    * How long a test code is valid, in seconds.
@@ -188,11 +190,10 @@ class Memberful_Wp_Sign_In_Test {
    * The sign-in check's result for Memberful's answer, which the browser reports with the
    * test code it sent.
    *
-   * The first report for a run decides the verdict and saves it as the last result, and
-   * later reports get the same one. A report with a test code that a later run replaced, as
-   * when two admins run the test at once, gets `cant_run_other`, and nothing is saved. Nor
-   * is a result Memberful didn't run because the test ran too recently, so the previous
-   * result stays.
+   * The first report for a run decides the verdict and keeps it on the run, and later
+   * reports get the same one. The last result is saved when the cache check's report
+   * arrives. A report with a test code that a later run replaced, as when two admins run
+   * the test at once, gets `cant_run_other`.
    *
    * @param string $test_code Test code the browser sent to Memberful.
    * @param array  $answer    Memberful's answer, from Memberful_Wp_Sign_In_Check::answer_from_browser().
@@ -212,27 +213,56 @@ class Memberful_Wp_Sign_In_Test {
     $run['sign_in_verdict'] = Memberful_Wp_Sign_In_Check::decide( $run, $answer );
     self::save_run( $run );
 
-    // "Ran too recently" says nothing about the site, so it doesn't replace a result that does.
-    if ( 'cant_run_rate_limited' !== $run['sign_in_verdict']['kind'] ) {
-      self::save_last_result( $run['sign_in_verdict'] );
+    return $run['sign_in_verdict'];
+  }
+
+  /**
+   * The cache check's result for what the admin's browser saw, which it reports with the
+   * test code of the run, after the sign-in check's result.
+   *
+   * This finishes the run: the last result is saved with the sign-in verdict the run kept.
+   * Nothing is saved for a test code that a later run replaced, for a run with no sign-in
+   * verdict yet, or for a run whose sign-in verdict is `cant_run_rate_limited`, so the
+   * previous result stays.
+   *
+   * @param string $test_code Test code of the run.
+   * @param array  $report    What the browser reported, from Memberful_Wp_Cache_Check::report_from_browser().
+   * @return array The cache check's result.
+   */
+  public static function report_cache( $test_code, $report ) {
+    $run = self::run();
+
+    if ( ! self::run_matches( $run, $test_code ) ) {
+      return Memberful_Wp_Cache_Check::replaced_run_result( $report );
     }
 
-    return $run['sign_in_verdict'];
+    $cache = Memberful_Wp_Cache_Check::decide( $report );
+
+    // "Ran too recently" says nothing about the site, so it doesn't replace a result that does.
+    if ( null !== $run['sign_in_verdict'] && 'cant_run_rate_limited' !== $run['sign_in_verdict']['kind'] ) {
+      self::save_last_result( $run['sign_in_verdict'], $cache );
+    }
+
+    return $cache;
   }
 
   /**
    * The last finished run's result.
    *
-   * @return array|null null when the test hasn't run, or the option holds something else.
+   * @return array|null null when the test hasn't run, or the option holds something else, such
+   *                    as a result saved without the cache check's.
    */
   public static function last_result() {
     $result = get_option( self::LAST_RESULT_OPTION );
 
-    if ( ! is_array( $result ) || ! isset( $result['ran_at'], $result['sign_in']['kind'] ) ) {
+    if ( ! is_array( $result ) || ! isset( $result['ran_at'], $result['sign_in']['kind'], $result['cache']['kind'] ) ) {
       return null;
     }
 
-    return in_array( $result['sign_in']['kind'], Memberful_Wp_Sign_In_Check::KINDS, true ) ? $result : null;
+    $known = in_array( $result['sign_in']['kind'], Memberful_Wp_Sign_In_Check::KINDS, true )
+      && in_array( $result['cache']['kind'], Memberful_Wp_Cache_Check::KINDS, true );
+
+    return $known ? $result : null;
   }
 
   /**
@@ -240,21 +270,23 @@ class Memberful_Wp_Sign_In_Test {
    * output reads it.
    *
    * @param array $sign_in The sign-in check's result.
+   * @param array $cache   The cache check's result.
    */
-  public static function save_last_result( $sign_in ) {
+  public static function save_last_result( $sign_in, $cache ) {
     update_option(
       self::LAST_RESULT_OPTION,
       array(
         'ran_at'  => time(),
         'sign_in' => $sign_in,
+        'cache'   => $cache,
       ),
       false
     );
   }
 
   /**
-   * The last result as text for the debug output: when it ran, the sign-in check's status
-   * and reason, and its Technical details.
+   * The last result as text for the debug output: when it ran, and each check's status,
+   * reason, and Technical details.
    *
    * @param array|null $last_result From last_result().
    * @return string
@@ -265,11 +297,21 @@ class Memberful_Wp_Sign_In_Test {
     }
 
     $sign_in = $last_result['sign_in'];
+    $cache   = $last_result['cache'];
     $lines   = array(
       'Last run: ' . gmdate( 'j M Y H:i:s', $last_result['ran_at'] ) . ' UTC',
       'Sign-in check: ' . Memberful_Wp_Sign_In_Check::status_label( Memberful_Wp_Sign_In_Check::status( $sign_in['kind'] ) ) . ' (' . $sign_in['kind'] . ')',
     );
     $details = Memberful_Wp_Sign_In_Check::technical_details( $sign_in );
+
+    if ( '' !== $details ) {
+      $lines[] = '';
+      $lines[] = $details;
+    }
+
+    $lines[] = '';
+    $lines[] = 'Cache check: ' . Memberful_Wp_Cache_Check::status_label( Memberful_Wp_Cache_Check::status( $cache['kind'] ) ) . ' (' . $cache['kind'] . ')';
+    $details = Memberful_Wp_Cache_Check::technical_details( $cache );
 
     if ( '' !== $details ) {
       $lines[] = '';
@@ -345,6 +387,24 @@ class Memberful_Wp_Sign_In_Test {
   }
 
   /**
+   * Prints the signed-in marker, which says whether WordPress saw a signed-in visitor and
+   * nothing about who. The cache check reads it to tell a page WordPress built for this
+   * visitor from a copy a cache saved for someone else. It's in the page and not a header,
+   * because file-based page caches keep the HTML but drop headers.
+   */
+  public static function print_signed_in_marker() {
+    if ( is_admin() ) {
+      return;
+    }
+
+    printf(
+      '<meta name="%1$s" content="%2$s">' . "\n",
+      esc_attr( self::SIGNED_IN_MARKER ),
+      is_user_logged_in() ? 'yes' : 'no'
+    );
+  }
+
+  /**
    * The test user the plugin created.
    *
    * @return WP_User|false false when it hasn't created one or it was deleted.
@@ -355,3 +415,5 @@ class Memberful_Wp_Sign_In_Test {
     return $user_id ? get_user_by( 'id', $user_id ) : false;
   }
 }
+
+add_action( 'wp_head', array( 'Memberful_Wp_Sign_In_Test', 'print_signed_in_marker' ) );

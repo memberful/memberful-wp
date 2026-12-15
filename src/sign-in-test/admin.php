@@ -11,6 +11,7 @@
 class Memberful_Wp_Sign_In_Test_Admin {
   const START_ACTION          = 'memberful_sign_in_test_start';
   const REPORT_SIGN_IN_ACTION = 'memberful_sign_in_test_report_sign_in';
+  const REPORT_CACHE_ACTION   = 'memberful_sign_in_test_report_cache';
   const NONCE_KEY             = 'memberful_sign_in_test';
 
   /**
@@ -19,6 +20,7 @@ class Memberful_Wp_Sign_In_Test_Admin {
   public static function register() {
     add_action( 'wp_ajax_' . self::START_ACTION, array( __CLASS__, 'start' ) );
     add_action( 'wp_ajax_' . self::REPORT_SIGN_IN_ACTION, array( __CLASS__, 'report_sign_in' ) );
+    add_action( 'wp_ajax_' . self::REPORT_CACHE_ACTION, array( __CLASS__, 'report_cache' ) );
   }
 
   /**
@@ -57,11 +59,28 @@ class Memberful_Wp_Sign_In_Test_Admin {
 
     $result = Memberful_Wp_Sign_In_Test::report_sign_in( $test_code, $answer );
 
-    wp_send_json_success(
-      array(
-        'html' => self::render_sign_in_result( $result ),
-      )
-    );
+    wp_send_json_success( array( 'html' => self::render_sign_in_result( $result ) ) );
+  }
+
+  /**
+   * Takes what the admin's browser saw when it loaded the pages, or why it didn't load them,
+   * finishes the run, and returns the cache check's result as HTML.
+   */
+  public static function report_cache() {
+    self::check_request();
+
+    // phpcs:disable WordPress.Security.NonceVerification.Missing -- check_request() checked the nonce.
+    $test_code    = isset( $_POST['test_code'] ) ? sanitize_text_field( wp_unslash( $_POST['test_code'] ) ) : '';
+    $precheck     = isset( $_POST['precheck'] ) ? sanitize_key( wp_unslash( $_POST['precheck'] ) ) : null;
+    $admin_origin = isset( $_POST['admin_origin'] ) ? sanitize_text_field( wp_unslash( $_POST['admin_origin'] ) ) : null;
+    $pages_origin = isset( $_POST['pages_origin'] ) ? sanitize_text_field( wp_unslash( $_POST['pages_origin'] ) ) : null;
+    $pages        = isset( $_POST['pages'] ) ? wp_unslash( $_POST['pages'] ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON, decoded and capped field by field.
+    // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+    $report = Memberful_Wp_Cache_Check::report_from_browser( $precheck, $admin_origin, $pages_origin, $pages );
+    $result = Memberful_Wp_Sign_In_Test::report_cache( $test_code, $report );
+
+    wp_send_json_success( array( 'html' => self::render_cache_result( $result ) ) );
   }
 
   /**
@@ -74,6 +93,7 @@ class Memberful_Wp_Sign_In_Test_Admin {
       'sign-in-test',
       array(
         'test_username' => $test_user ? $test_user->user_login : Memberful_Wp_Sign_In_Test::USERNAME,
+        'cache_pages'   => Memberful_Wp_Cache_Check::pages(),
       )
     );
   }
@@ -92,6 +112,20 @@ class Memberful_Wp_Sign_In_Test_Admin {
   }
 
   /**
+   * The cache check's result as HTML.
+   *
+   * @param array $result The cache check's result, or array( 'kind' => 'waiting' or 'running',
+   *                      'pages' => the pages it loads ).
+   * @return string
+   */
+  public static function render_cache_result( $result ) {
+    ob_start();
+    memberful_wp_render( 'sign-in-test/cache-result', array( 'result' => $result ) );
+
+    return ob_get_clean();
+  }
+
+  /**
    * What the page's script needs.
    *
    * @return array
@@ -103,6 +137,13 @@ class Memberful_Wp_Sign_In_Test_Admin {
       'actions' => array(
         'start'        => self::START_ACTION,
         'reportSignIn' => self::REPORT_SIGN_IN_ACTION,
+        'reportCache'  => self::REPORT_CACHE_ACTION,
+      ),
+      'cache'   => array(
+        'pages'           => Memberful_Wp_Cache_Check::pages(),
+        'marker'          => Memberful_Wp_Sign_In_Test::SIGNED_IN_MARKER,
+        // JavaScript can't read the sign-in cookie, since WordPress sets it HttpOnly.
+        'hasSignInCookie' => isset( $_COOKIE[ LOGGED_IN_COOKIE ] ),
       ),
       'labels'  => array(
         'running' => 'Running test…',

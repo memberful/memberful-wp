@@ -1082,6 +1082,9 @@ Paywall Builder
   font-weight: 600;
   margin-left: 8px;
 }
+.memberful-sign-in-result__status--waiting {
+  color: #50575e;
+}
 .memberful-sign-in-result__status--running {
   color: #2271b1;
 }
