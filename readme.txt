@@ -112,6 +112,10 @@ Glad you asked! We manage development of the plugin over at the [Memberful WP Gi
 
 == Changelog ==
 
+= unreleased =
+
+* Replace the Cookies Test with a Sign-in Test to find problems that affect member sign-in
+
 = 1.82.5 =
 
 * Fix the missing marketing content in excerpts of protected posts

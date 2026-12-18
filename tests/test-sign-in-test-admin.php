@@ -154,33 +154,58 @@ class Tests_Sign_In_Test_Admin extends WP_UnitTestCase {
   }
 
   /**
-   * Both actions need the page's nonce.
+   * The actions need the page's nonce.
    */
   public function test_actions_need_the_nonce() {
-    foreach ( array( 'start', 'report_sign_in' ) as $method ) {
-      $response = $this->call( $method, array( 'nonce' => 'wrong' ) );
+    $test_code = Memberful_Wp_Sign_In_Test::start_run()['test_code'];
+    $run       = Memberful_Wp_Sign_In_Test::run();
+
+    foreach ( array( 'start', 'report_sign_in', 'report_cache' ) as $method ) {
+      $response = $this->call(
+        $method,
+        array(
+          'nonce'     => 'wrong',
+          'test_code' => $test_code,
+          'precheck'  => 'cookie',
+        )
+      );
 
       $this->assertSame( '-1', $response['died'], $method );
       $this->assertNull( $response['json'], $method );
     }
 
-    $this->assertNull( Memberful_Wp_Sign_In_Test::run() );
+    $this->assertSame( $run, Memberful_Wp_Sign_In_Test::run() );
+    $this->assertFalse( get_option( 'memberful_sign_in_test_last_result' ) );
   }
 
   /**
-   * Both actions need an admin.
+   * The actions need an admin.
    */
   public function test_actions_need_manage_options() {
+    $test_code = Memberful_Wp_Sign_In_Test::start_run()['test_code'];
+    $this->record_successful_sign_in();
+    Memberful_Wp_Sign_In_Test::report_sign_in( $test_code, Memberful_Wp_Sign_In_Check::answer_from_browser( 200, $this->passing_body(), null ) );
+    $run = Memberful_Wp_Sign_In_Test::run();
+
     wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 
-    foreach ( array( 'start', 'report_sign_in' ) as $method ) {
-      $response = $this->call( $method, $this->with_nonce() );
+    foreach ( array( 'start', 'report_sign_in', 'report_cache' ) as $method ) {
+      $response = $this->call(
+        $method,
+        $this->with_nonce(
+          array(
+            'test_code' => $test_code,
+            'precheck'  => 'cookie',
+          )
+        )
+      );
 
       $this->assertFalse( $response['json']['success'], $method );
       $this->assertSame( 'forbidden', $response['json']['data']['message'], $method );
     }
 
-    $this->assertNull( Memberful_Wp_Sign_In_Test::run() );
+    $this->assertSame( $run, Memberful_Wp_Sign_In_Test::run() );
+    $this->assertFalse( get_option( 'memberful_sign_in_test_last_result' ) );
   }
 
   /**
@@ -220,9 +245,10 @@ class Tests_Sign_In_Test_Admin extends WP_UnitTestCase {
     );
 
     $this->assertTrue( $response['json']['success'] );
+    $this->assertSame( array( 'html' ), array_keys( $response['json']['data'] ) );
     $this->assertStringContainsString( 'every cookie a sign-in needs got through in both directions', $response['json']['data']['html'] );
-    $this->assertArrayNotHasKey( 'last_run', $response['json']['data'] );
     $this->assertSame( 'passed', Memberful_Wp_Sign_In_Test::run()['sign_in_verdict']['kind'] );
+    $this->assertFalse( get_option( 'memberful_sign_in_test_last_result' ) );
   }
 
   /**
@@ -305,6 +331,170 @@ class Tests_Sign_In_Test_Admin extends WP_UnitTestCase {
 
     $this->assertSame( 'cant_run_rate_limited', Memberful_Wp_Sign_In_Test::run()['sign_in_verdict']['kind'] );
     $this->assertStringContainsString( 'Wait 12 seconds, then run the test again.', $response['json']['data']['html'] );
+  }
+
+  /**
+   * The cache loads as the page's script posts them.
+   *
+   * @param string $signed_in_marker What the signed-in load saw.
+   * @return string JSON.
+   */
+  private function cache_pages( $signed_in_marker = 'yes' ) {
+    return wp_json_encode(
+      array(
+        array(
+          'page'       => 'home',
+          'url'        => 'https://example.com/',
+          'signed_out' => array(
+            'status'  => 200,
+            'headers' => array( array( 'cache-control', 'max-age=600, must-revalidate' ), array( 'vary', 'Accept-Encoding, Cookie' ) ),
+            'marker'  => 'no',
+          ),
+          'signed_in'  => array(
+            'status'  => 200,
+            'headers' => array( array( 'x-cache', 'MISS' ) ),
+            'marker'  => $signed_in_marker,
+          ),
+        ),
+      )
+    );
+  }
+
+  /**
+   * Report-cache decides the cache check's verdict, saves the last result with the run's
+   * sign-in verdict, and returns the result's HTML.
+   */
+  public function test_report_cache_returns_the_result_and_saves_the_last_result() {
+    $test_code = Memberful_Wp_Sign_In_Test::start_run()['test_code'];
+    $this->record_successful_sign_in();
+    $this->call(
+      'report_sign_in',
+      $this->with_nonce(
+        array(
+          'test_code'        => $test_code,
+          'memberful_status' => '200',
+          'memberful_body'   => $this->passing_body(),
+        )
+      )
+    );
+
+    $this->assertFalse( get_option( 'memberful_sign_in_test_last_result' ) );
+
+    $response = $this->call(
+      'report_cache',
+      $this->with_nonce(
+        array(
+          'test_code' => $test_code,
+          'pages'     => $this->cache_pages( 'no' ),
+        )
+      )
+    );
+
+    $last = Memberful_Wp_Sign_In_Test::last_result();
+
+    $this->assertTrue( $response['json']['success'] );
+    $this->assertSame( 'passed', $last['sign_in']['kind'] );
+    $this->assertSame( Memberful_Wp_Sign_In_Test::run()['sign_in_verdict'], $last['sign_in'] );
+    $this->assertSame( 'failed', $last['cache']['kind'] );
+    $this->assertSame( Memberful_Wp_Sign_In_Test_Admin::render_cache_result( $last['cache'] ), $response['json']['data']['html'] );
+    $this->assertStringContainsString( 'for your home page the cache sent you the copy it saved for signed-out visitors', html_entity_decode( $response['json']['data']['html'], ENT_QUOTES ) );
+    $this->assertArrayNotHasKey( 'last_run', $response['json']['data'] );
+  }
+
+  /**
+   * Report-cache takes the pre-check outcome when the browser didn't load the pages.
+   */
+  public function test_report_cache_takes_the_precheck() {
+    $test_code = Memberful_Wp_Sign_In_Test::start_run()['test_code'];
+    Memberful_Wp_Sign_In_Test::report_sign_in( $test_code, Memberful_Wp_Sign_In_Check::answer_from_browser( null, null, 'TypeError: Failed to fetch' ) );
+
+    $response = $this->call(
+      'report_cache',
+      $this->with_nonce(
+        array(
+          'test_code'    => $test_code,
+          'precheck'     => 'address',
+          'admin_origin' => 'https://admin.example.com',
+          'pages_origin' => 'https://example.com',
+          'pages'        => $this->cache_pages(),
+        )
+      )
+    );
+
+    $this->assertSame( 'couldnt_finish_address', Memberful_Wp_Sign_In_Test::last_result()['cache']['kind'] );
+    $this->assertStringContainsString( 'in wp-admin on https://admin.example.com, and your site', $response['json']['data']['html'] );
+
+    $this->call(
+      'report_cache',
+      $this->with_nonce(
+        array(
+          'test_code' => $test_code,
+          'precheck'  => 'cookie',
+        )
+      )
+    );
+
+    $this->assertSame( 'couldnt_finish_cookie', Memberful_Wp_Sign_In_Test::last_result()['cache']['kind'] );
+  }
+
+  /**
+   * A cache report for a run that a later run replaced couldn't finish, saves nothing, and
+   * leaves the current run alone.
+   */
+  public function test_report_cache_for_a_replaced_run() {
+    $replaced = Memberful_Wp_Sign_In_Test::start_run()['test_code'];
+    Memberful_Wp_Sign_In_Test::report_sign_in( $replaced, Memberful_Wp_Sign_In_Check::answer_from_browser( null, null, 'TypeError: Failed to fetch' ) );
+    Memberful_Wp_Sign_In_Test::start_run();
+    $current = Memberful_Wp_Sign_In_Test::run();
+
+    $response = $this->call(
+      'report_cache',
+      $this->with_nonce(
+        array(
+          'test_code' => $replaced,
+          'pages'     => $this->cache_pages(),
+        )
+      )
+    );
+
+    $this->assertTrue( $response['json']['success'] );
+    $this->assertStringContainsString( "The cache check couldn't finish", html_entity_decode( $response['json']['data']['html'], ENT_QUOTES ) );
+    $this->assertStringContainsString( 'What went wrong: Another test run started before this one finished', $response['json']['data']['html'] );
+    $this->assertFalse( get_option( 'memberful_sign_in_test_last_result' ) );
+    $this->assertSame( $current, Memberful_Wp_Sign_In_Test::run() );
+  }
+
+  /**
+   * The script gets the third action, the pages to load, the marker, and whether the admin's
+   * browser sent the front-end sign-in cookie.
+   */
+  public function test_script_args_for_the_cache_check() {
+    $post = self::factory()->post->create();
+
+    unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
+    $without = Memberful_Wp_Sign_In_Test_Admin::script_args();
+
+    $_COOKIE[ LOGGED_IN_COOKIE ] = 'value';
+    $with                        = Memberful_Wp_Sign_In_Test_Admin::script_args();
+    unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
+
+    $this->assertSame( 'memberful_sign_in_test_report_cache', $with['actions']['reportCache'] );
+    $this->assertSame( 'memberful-signed-in', $with['cache']['marker'] );
+    $this->assertSame(
+      array(
+        array(
+          'page' => 'home',
+          'url'  => home_url( '/' ),
+        ),
+        array(
+          'page' => 'newest_post',
+          'url'  => get_permalink( $post ),
+        ),
+      ),
+      $with['cache']['pages']
+    );
+    $this->assertTrue( $with['cache']['hasSignInCookie'] );
+    $this->assertFalse( $without['cache']['hasSignInCookie'] );
   }
 
   /**

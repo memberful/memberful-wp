@@ -5,6 +5,7 @@
  * @package Memberful
  *
  * @var string $test_username The test user's username.
+ * @var array  $cache_pages   The pages the cache check loads, see Memberful_Wp_Cache_Check::pages().
  */
 
 ?>
@@ -21,9 +22,22 @@
     <div id="memberful-sign-in-test-results" class="memberful-sign-in-test__results" hidden>
       <h3>Results</h3>
       <div id="memberful-sign-in-test-sign-in"></div>
+      <div id="memberful-sign-in-test-cache"></div>
     </div>
     <template id="memberful-sign-in-test-running">
       <?php echo Memberful_Wp_Sign_In_Test_Admin::render_sign_in_result( array( 'kind' => 'running' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The partial escapes its output. ?>
+    </template>
+    <template id="memberful-sign-in-test-cache-waiting">
+      <?php echo Memberful_Wp_Sign_In_Test_Admin::render_cache_result( array( 'kind' => 'waiting' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The partial escapes its output. ?>
+    </template>
+    <template id="memberful-sign-in-test-cache-running">
+      <?php
+      $cache_running = array(
+        'kind'  => 'running',
+        'pages' => $cache_pages,
+      );
+      echo Memberful_Wp_Sign_In_Test_Admin::render_cache_result( $cache_running ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The partial escapes its output.
+      ?>
     </template>
   </div>
 </div>
