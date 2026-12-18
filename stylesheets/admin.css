@@ -1068,3 +1068,66 @@ Paywall Builder
   overflow: hidden;
   width: 100%;
 }
+
+.memberful-sign-in-test {
+  max-width: 880px;
+}
+.memberful-sign-in-test [hidden] {
+  display: none !important;
+}
+.memberful-sign-in-test .notice {
+  margin: 12px 0;
+}
+.memberful-sign-in-result__status {
+  font-weight: 600;
+  margin-left: 8px;
+}
+.memberful-sign-in-result__status--running {
+  color: #2271b1;
+}
+.memberful-sign-in-result__status--passed {
+  color: #007017;
+}
+.memberful-sign-in-result__status--failed {
+  color: #b32d2e;
+}
+.memberful-sign-in-result__status--couldnt_finish {
+  color: #50575e;
+}
+.memberful-sign-in-result__removed {
+  background: #f6f7f7;
+  border: 1px solid #dcdcde;
+  border-collapse: collapse;
+  margin: 8px 0;
+  width: 100%;
+}
+.memberful-sign-in-result__removed th,
+.memberful-sign-in-result__removed td {
+  padding: 4px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+.memberful-sign-in-result__removed th {
+  color: #50575e;
+  font-weight: 400;
+  width: 220px;
+}
+.memberful-sign-in-result__details {
+  border-top: 1px solid #f0f0f1;
+  margin: 8px 0;
+  padding-top: 8px;
+}
+.memberful-sign-in-result__details summary {
+  color: #2271b1;
+  cursor: pointer;
+}
+.memberful-sign-in-result__details pre {
+  background: #f6f7f7;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+  overflow-x: auto;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

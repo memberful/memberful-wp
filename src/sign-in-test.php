@@ -27,16 +27,26 @@
  *                              'test_code_hash' => SHA-256 hex of the code they carried,
  *                              'reason'         => 'no_matching_run', 'used', or 'expired',
  *                              'at'             => Unix time ).
- *       'sign_in_verdict' => null until the sign-in verdict is decided.
+ *       'sign_in_verdict' => null until the sign-in verdict is decided, then the sign-in check's
+ *                            result (see Memberful_Wp_Sign_In_Check), kept for later reports.
+ *     )
+ *
+ * The last result is stored in another option, replaced by the next finished run, for the
+ * debug output:
+ *
+ *     array(
+ *       'ran_at'  => Unix time the result was saved.
+ *       'sign_in' => The sign-in check's result.
  *     )
  */
 class Memberful_Wp_Sign_In_Test {
-  const TEST_CODE_PREFIX = 'memberful-sign-in-test-';
-  const RUN_OPTION       = 'memberful_sign_in_test_run';
-  const USER_ID_OPTION   = 'memberful_sign_in_test_user_id';
-  const USERNAME         = 'memberful-sign-in-test';
-  const DISPLAY_NAME     = 'Memberful sign-in test';
-  const EMAIL_DOMAIN     = 'sign-in-test.invalid';
+  const TEST_CODE_PREFIX   = 'memberful-sign-in-test-';
+  const RUN_OPTION         = 'memberful_sign_in_test_run';
+  const LAST_RESULT_OPTION = 'memberful_sign_in_test_last_result';
+  const USER_ID_OPTION     = 'memberful_sign_in_test_user_id';
+  const USERNAME           = 'memberful-sign-in-test';
+  const DISPLAY_NAME       = 'Memberful sign-in test';
+  const EMAIL_DOMAIN       = 'sign-in-test.invalid';
 
   /**
    * How long a test code is valid, in seconds.
@@ -172,6 +182,101 @@ class Memberful_Wp_Sign_In_Test {
    */
   public static function save_run( $run ) {
     update_option( self::RUN_OPTION, $run, false );
+  }
+
+  /**
+   * The sign-in check's result for Memberful's answer, which the browser reports with the
+   * test code it sent.
+   *
+   * The first report for a run decides the verdict and saves it as the last result, and
+   * later reports get the same one. A report with a test code that a later run replaced, as
+   * when two admins run the test at once, gets `cant_run_other`, and nothing is saved. Nor
+   * is a result Memberful didn't run because the test ran too recently, so the previous
+   * result stays.
+   *
+   * @param string $test_code Test code the browser sent to Memberful.
+   * @param array  $answer    Memberful's answer, from Memberful_Wp_Sign_In_Check::answer_from_browser().
+   * @return array The sign-in check's result.
+   */
+  public static function report_sign_in( $test_code, $answer ) {
+    $run = self::run();
+
+    if ( ! self::run_matches( $run, $test_code ) ) {
+      return Memberful_Wp_Sign_In_Check::replaced_run_result( $answer );
+    }
+
+    if ( null !== $run['sign_in_verdict'] ) {
+      return $run['sign_in_verdict'];
+    }
+
+    $run['sign_in_verdict'] = Memberful_Wp_Sign_In_Check::decide( $run, $answer );
+    self::save_run( $run );
+
+    // "Ran too recently" says nothing about the site, so it doesn't replace a result that does.
+    if ( 'cant_run_rate_limited' !== $run['sign_in_verdict']['kind'] ) {
+      self::save_last_result( $run['sign_in_verdict'] );
+    }
+
+    return $run['sign_in_verdict'];
+  }
+
+  /**
+   * The last finished run's result.
+   *
+   * @return array|null null when the test hasn't run, or the option holds something else.
+   */
+  public static function last_result() {
+    $result = get_option( self::LAST_RESULT_OPTION );
+
+    if ( ! is_array( $result ) || ! isset( $result['ran_at'], $result['sign_in']['kind'] ) ) {
+      return null;
+    }
+
+    return in_array( $result['sign_in']['kind'], Memberful_Wp_Sign_In_Check::KINDS, true ) ? $result : null;
+  }
+
+  /**
+   * Saves the last result, replacing the previous one. Not autoloaded, since only the debug
+   * output reads it.
+   *
+   * @param array $sign_in The sign-in check's result.
+   */
+  public static function save_last_result( $sign_in ) {
+    update_option(
+      self::LAST_RESULT_OPTION,
+      array(
+        'ran_at'  => time(),
+        'sign_in' => $sign_in,
+      ),
+      false
+    );
+  }
+
+  /**
+   * The last result as text for the debug output: when it ran, the sign-in check's status
+   * and reason, and its Technical details.
+   *
+   * @param array|null $last_result From last_result().
+   * @return string
+   */
+  public static function last_result_text( $last_result ) {
+    if ( null === $last_result ) {
+      return 'Last run: never';
+    }
+
+    $sign_in = $last_result['sign_in'];
+    $lines   = array(
+      'Last run: ' . gmdate( 'j M Y H:i:s', $last_result['ran_at'] ) . ' UTC',
+      'Sign-in check: ' . Memberful_Wp_Sign_In_Check::status_label( Memberful_Wp_Sign_In_Check::status( $sign_in['kind'] ) ) . ' (' . $sign_in['kind'] . ')',
+    );
+    $details = Memberful_Wp_Sign_In_Check::technical_details( $sign_in );
+
+    if ( '' !== $details ) {
+      $lines[] = '';
+      $lines[] = $details;
+    }
+
+    return implode( "\n", $lines );
   }
 
   /**

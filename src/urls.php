@@ -104,8 +104,14 @@ function memberful_wp_plugin_private_user_feed_settings_url($no_header = FALSE) 
   return memberful_wp_plugin_settings_url($no_header, 'private_user_feed_settings');
 }
 
-function memberful_wp_plugin_cookies_test_url($no_header = FALSE) {
-  return memberful_wp_plugin_settings_url($no_header, 'cookies_test');
+/**
+ * The Sign-in Test page.
+ *
+ * @param bool $no_header Whether WordPress skips the admin header.
+ * @return string
+ */
+function memberful_wp_plugin_sign_in_test_url( $no_header = false ) {
+  return memberful_wp_plugin_settings_url( $no_header, 'sign_in_test' );
 }
 
 function memberful_wp_plugin_protect_bbpress_url($no_header = FALSE) {

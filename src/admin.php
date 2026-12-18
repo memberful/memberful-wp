@@ -184,6 +184,25 @@ function memberful_wp_admin_enqueue_scripts() {
     );
   }
 
+  if (
+    'memberful_options' === filter_input( INPUT_GET, 'page' )
+    && 'sign_in_test' === filter_input( INPUT_GET, 'subpage' )
+  ) {
+    wp_enqueue_script(
+      'memberful-sign-in-test',
+      MEMBERFUL_URL . '/js/src/sign-in-test.js',
+      array(),
+      MEMBERFUL_VERSION,
+      true
+    );
+
+    wp_localize_script(
+      'memberful-sign-in-test',
+      'memberfulSignInTest',
+      Memberful_Wp_Sign_In_Test_Admin::script_args()
+    );
+  }
+
   wp_enqueue_script(
     'memberful-menu',
     plugins_url( 'js/src/menu.js', dirname( __FILE__ ) ),
@@ -509,8 +528,8 @@ function memberful_wp_options() {
       return memberful_wp_protect_bbpress();
     case 'private_user_feed_settings':
       return memberful_wp_private_rss_feed_settings();
-    case 'cookies_test':
-      return memberful_wp_render('cookies_test');
+    case 'sign_in_test':
+      return Memberful_Wp_Sign_In_Test_Admin::render_page(); // phpcs:ignore PSR2.ControlStructures.SwitchDeclaration.BreakIndent -- Indented like the other cases.
     case 'global_marketing':
       return memberful_wp_global_marketing();
     case 'metering':
