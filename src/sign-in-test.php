@@ -1,0 +1,252 @@
+<?php
+/**
+ * The Sign-in Test: the test run, its test code, and the test user.
+ *
+ * @package Memberful
+ */
+
+/**
+ * Starts test runs and keeps the test user the test signs in.
+ *
+ * The run is stored in one option, replaced by the next run:
+ *
+ *     array(
+ *       'test_code_hash'  => SHA-256 hex of the test code; the code itself is never stored.
+ *       'started_at'      => Unix time the run started.
+ *       'used'            => Whether a request with the test code got past the checks.
+ *       'record'          => The plugin's record of Memberful's request, empty until it arrives:
+ *         'arrived_at'           => Unix time the request arrived.
+ *         'sign_in_start_cookie' => 'matched', 'missing', or 'mismatched' against `state`.
+ *         'user_login'           => The test user's username.
+ *         'sign_in'              => 'started', then 'succeeded' or 'stopped'. Stays 'started'
+ *                                   when something ends the request.
+ *         'error_code'           => The WP_Error's code, when 'stopped'.
+ *         'error_message'        => The WP_Error's message as plain text, when 'stopped'.
+ *         'cookies_set'          => Names of the sign-in cookies WordPress set.
+ *       'denials'         => Requests that were turned away, newest last, each array(
+ *                              'test_code_hash' => SHA-256 hex of the code they carried,
+ *                              'reason'         => 'no_matching_run', 'used', or 'expired',
+ *                              'at'             => Unix time ).
+ *       'sign_in_verdict' => null until the sign-in verdict is decided.
+ *     )
+ */
+class Memberful_Wp_Sign_In_Test {
+  const TEST_CODE_PREFIX = 'memberful-sign-in-test-';
+  const RUN_OPTION       = 'memberful_sign_in_test_run';
+  const USER_ID_OPTION   = 'memberful_sign_in_test_user_id';
+  const USERNAME         = 'memberful-sign-in-test';
+  const DISPLAY_NAME     = 'Memberful sign-in test';
+  const EMAIL_DOMAIN     = 'sign-in-test.invalid';
+
+  /**
+   * How long a test code is valid, in seconds.
+   */
+  const TEST_CODE_LIFETIME = 300;
+
+  /**
+   * How many denials a run keeps, so requests from strangers can't grow the option without limit.
+   */
+  const MAX_DENIALS = 10;
+
+  /**
+   * Starts a test run, replacing any earlier run.
+   *
+   * @return array|WP_Error client_id, test_code, and signature, which the browser sends to Memberful,
+   *                        and endpoint, the Memberful URL it sends them to. A WP_Error when the
+   *                        test user can't be created.
+   */
+  public static function start_run() {
+    $user_id = self::ensure_test_user();
+
+    if ( is_wp_error( $user_id ) ) {
+      return $user_id;
+    }
+
+    $client_id = (string) get_option( 'memberful_client_id' );
+    $test_code = self::generate_test_code();
+
+    self::save_run(
+      array(
+        'test_code_hash'  => self::hash_test_code( $test_code ),
+        'started_at'      => time(),
+        'used'            => false,
+        'record'          => array(),
+        'denials'         => array(),
+        'sign_in_verdict' => null,
+      )
+    );
+
+    return array(
+      'client_id' => $client_id,
+      'test_code' => $test_code,
+      'signature' => self::signature( $client_id, $test_code ),
+      'endpoint'  => self::memberful_endpoint_url(),
+    );
+  }
+
+  /**
+   * Whether a sign-in code is a test code, so the real sign-in never sees it.
+   *
+   * @param mixed $code The `code` of the sign-in URL.
+   * @return bool
+   */
+  public static function is_test_code( $code ) {
+    return is_string( $code ) && strpos( $code, self::TEST_CODE_PREFIX ) === 0;
+  }
+
+  /**
+   * A new test code, made the way Memberful_Oauth_State::issue() makes a state.
+   *
+   * @return string
+   */
+  public static function generate_test_code() {
+    return self::TEST_CODE_PREFIX . bin2hex( random_bytes( 16 ) );
+  }
+
+  /**
+   * SHA-256 hex of a test code, which is all the run keeps of it.
+   *
+   * @param string $test_code Test code.
+   * @return string
+   */
+  public static function hash_test_code( $test_code ) {
+    return hash( 'sha256', $test_code );
+  }
+
+  /**
+   * Signature Memberful checks before it requests the site, keyed with the OAuth client secret.
+   *
+   * @param string $client_id OAuth client ID.
+   * @param string $test_code Test code.
+   * @return string Hex HMAC-SHA256.
+   */
+  public static function signature( $client_id, $test_code ) {
+    return hash_hmac( 'sha256', $client_id . '|' . $test_code, (string) get_option( 'memberful_client_secret' ) );
+  }
+
+  /**
+   * The Memberful URL the admin's browser posts the test code to.
+   *
+   * @return string
+   */
+  public static function memberful_endpoint_url() {
+    return MEMBERFUL_APPS_HOST . '/wordpress/sign_in_test';
+  }
+
+  /**
+   * The current test run.
+   *
+   * @return array|null null when there's none.
+   */
+  public static function run() {
+    $run = get_option( self::RUN_OPTION );
+
+    return is_array( $run ) ? $run : null;
+  }
+
+  /**
+   * Whether a test code belongs to the current run, rather than one a later run replaced.
+   *
+   * @param array|null $run       Test run.
+   * @param mixed      $test_code Test code.
+   * @return bool
+   */
+  public static function run_matches( $run, $test_code ) {
+    return is_array( $run ) && is_string( $test_code ) && hash_equals( (string) $run['test_code_hash'], self::hash_test_code( $test_code ) );
+  }
+
+  /**
+   * Whether a run's test code is past its lifetime.
+   *
+   * @param array $run Test run.
+   * @return bool
+   */
+  public static function run_expired( $run ) {
+    return time() > $run['started_at'] + self::TEST_CODE_LIFETIME;
+  }
+
+  /**
+   * Saves a test run. Not autoloaded, since it's only read during a test.
+   *
+   * @param array $run Test run.
+   */
+  public static function save_run( $run ) {
+    update_option( self::RUN_OPTION, $run, false );
+  }
+
+  /**
+   * Adds a denial to the current run, if there is one.
+   *
+   * @param string $test_code Test code the denied request carried.
+   * @param string $reason    'no_matching_run', 'used', or 'expired'.
+   */
+  public static function record_denial( $test_code, $reason ) {
+    $run = self::run();
+
+    if ( null === $run ) {
+      return;
+    }
+
+    $run['denials'][] = array(
+      'test_code_hash' => self::hash_test_code( $test_code ),
+      'reason'         => $reason,
+      'at'             => time(),
+    );
+    $run['denials']   = array_slice( $run['denials'], -self::MAX_DENIALS );
+
+    self::save_run( $run );
+  }
+
+  /**
+   * The test user, created when the plugin hasn't created one or it was deleted.
+   *
+   * The plugin knows its test user only by the ID it stored, so a user someone else
+   * created with the same username is never used.
+   *
+   * @return int|WP_Error The test user's ID.
+   */
+  public static function ensure_test_user() {
+    $user = self::test_user();
+
+    if ( $user ) {
+      return $user->ID;
+    }
+
+    $username = self::USERNAME;
+    $suffix   = 1;
+
+    while ( username_exists( $username ) ) {
+      ++$suffix;
+      $username = self::USERNAME . '-' . $suffix;
+    }
+
+    $user_id = wp_insert_user(
+      array(
+        'user_login'   => $username,
+        'user_pass'    => wp_generate_password( 64, true, true ),
+        'user_email'   => $username . '@' . self::EMAIL_DOMAIN,
+        'display_name' => self::DISPLAY_NAME,
+        'role'         => '',
+      )
+    );
+
+    if ( is_wp_error( $user_id ) ) {
+      return $user_id;
+    }
+
+    update_option( self::USER_ID_OPTION, $user_id, false );
+
+    return $user_id;
+  }
+
+  /**
+   * The test user the plugin created.
+   *
+   * @return WP_User|false false when it hasn't created one or it was deleted.
+   */
+  public static function test_user() {
+    $user_id = (int) get_option( self::USER_ID_OPTION );
+
+    return $user_id ? get_user_by( 'id', $user_id ) : false;
+  }
+}
