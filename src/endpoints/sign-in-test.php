@@ -72,10 +72,6 @@ class Memberful_Wp_Endpoint_Sign_In_Test implements Memberful_Wp_Endpoint {
       $run['record']['error_code']    = (string) $result->get_error_code();
       $run['record']['error_message'] = wp_strip_all_tags( self::without_label( $result->get_error_message() ) );
     } else {
-      // Ends the session without wp_logout() or wp_clear_auth_cookie(), which would add
-      // cookie-deleting headers to the response under test.
-      WP_Session_Tokens::get_instance( $result->ID )->destroy_all();
-
       $run['record']['sign_in'] = 'succeeded';
     }
 

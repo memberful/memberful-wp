@@ -156,6 +156,15 @@ class Tests_Sign_In_Test_Endpoint extends WP_UnitTestCase {
   }
 
   /**
+   * Run what PHP runs when the request ends.
+   */
+  private function shutdown() {
+    // Flushing every output buffer at shutdown would close PHPUnit's own.
+    remove_action( 'shutdown', 'wp_ob_end_flush_all', 1 );
+    do_action( 'shutdown' );
+  }
+
+  /**
    * The current run's record of Memberful's request.
    *
    * @return array
@@ -447,6 +456,7 @@ class Tests_Sign_In_Test_Endpoint extends WP_UnitTestCase {
     WP_Session_Tokens::get_instance( $user_id )->create( time() + HOUR_IN_SECONDS );
 
     $this->process();
+    $this->shutdown();
 
     $this->assertSame( array(), WP_Session_Tokens::get_instance( $user_id )->get_all() );
   }
@@ -471,9 +481,7 @@ class Tests_Sign_In_Test_Endpoint extends WP_UnitTestCase {
 
     $this->assertNotEmpty( WP_Session_Tokens::get_instance( $user_id )->get_all() );
 
-    // Flushing every output buffer at shutdown would close PHPUnit's own.
-    remove_action( 'shutdown', 'wp_ob_end_flush_all', 1 );
-    do_action( 'shutdown' );
+    $this->shutdown();
 
     $this->assertSame( array(), WP_Session_Tokens::get_instance( $user_id )->get_all() );
   }
